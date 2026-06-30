@@ -16,13 +16,19 @@ type Manager struct {
 }
 
 // NewManager creates a Manager by connecting to all servers in the config.
-func NewManager(ctx context.Context, cfgs map[string]config.Server) (*Manager, error) {
+// When allowFailure is set, servers whose connection fails are skipped
+// with a warning instead of returning an error. Server-level allowFailure
+// takes precedence over the global setting.
+func NewManager(ctx context.Context, cfgs map[string]config.Server, allowFailure *bool) (*Manager, error) {
 	m := &Manager{servers: make(map[string]*Server)}
 
 	for name, srv := range cfgs {
 		s, err := NewServer(ctx, srv)
 		if err != nil {
-			// Close any servers we already opened before returning.
+			if shouldSkip(srv.Options().AllowFailure, allowFailure) {
+				slog.Warn("skipping failed server", "server", name, "error", err)
+				continue
+			}
 			m.Close()
 			return nil, fmt.Errorf("connecting to %q: %w", name, err)
 		}
@@ -37,6 +43,19 @@ func NewManager(ctx context.Context, cfgs map[string]config.Server) (*Manager, e
 	}
 	m.tools = tools
 	return m, nil
+}
+
+// shouldSkip checks whether a connection failure should be skipped.
+// Server-level allowFailure takes precedence over the global setting.
+// When both are nil, the failure is not skipped (preserving the original behavior).
+func shouldSkip(serverAllow, globalAllow *bool) bool {
+	if serverAllow != nil {
+		return *serverAllow
+	}
+	if globalAllow != nil {
+		return *globalAllow
+	}
+	return false
 }
 
 // NewManagerFromServers creates a Manager from pre-built Servers (useful for testing).

@@ -105,7 +105,7 @@ func TestLoad(t *testing.T) {
 				path = writeTestConfig(t, tt.json)
 			}
 
-			servers, err := Load(path)
+			cfg, err := Load(path)
 			if tt.wantErr {
 				if err == nil {
 					t.Fatal("expected error, got nil")
@@ -115,7 +115,7 @@ func TestLoad(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if servers == nil {
+			if cfg == nil {
 				t.Fatal("expected non-nil result")
 			}
 		})
@@ -145,15 +145,15 @@ func TestLoadedFieldValues(t *testing.T) {
 		}
 	}`
 	path := writeTestConfig(t, jsonStr)
-	servers, err := Load(path)
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// STDIO
-	fs, ok := servers["fs"].(*StdioServer)
+	fs, ok := cfg.Servers["fs"].(*StdioServer)
 	if !ok {
-		t.Fatalf("expected *StdioServer, got %T", servers["fs"])
+		t.Fatalf("expected *StdioServer, got %T", cfg.Servers["fs"])
 	}
 	if fs.Command != "npx" {
 		t.Errorf("fs.Command = %q, want 'npx'", fs.Command)
@@ -169,9 +169,9 @@ func TestLoadedFieldValues(t *testing.T) {
 	}
 
 	// HTTP
-	api, ok := servers["api"].(*HTTPServer)
+	api, ok := cfg.Servers["api"].(*HTTPServer)
 	if !ok {
-		t.Fatalf("expected *HTTPServer, got %T", servers["api"])
+		t.Fatalf("expected *HTTPServer, got %T", cfg.Servers["api"])
 	}
 	if api.URL != "https://example.com/mcp" {
 		t.Errorf("api.URL = %q, want 'https://example.com/mcp'", api.URL)
@@ -184,9 +184,9 @@ func TestLoadedFieldValues(t *testing.T) {
 	}
 
 	// SSE
-	events, ok := servers["events"].(*SSEServer)
+	events, ok := cfg.Servers["events"].(*SSEServer)
 	if !ok {
-		t.Fatalf("expected *SSEServer, got %T", servers["events"])
+		t.Fatalf("expected *SSEServer, got %T", cfg.Servers["events"])
 	}
 	if events.URL != "https://example.com/sse" {
 		t.Errorf("events.URL = %q, want 'https://example.com/sse'", events.URL)
@@ -216,12 +216,12 @@ func TestServerOptions(t *testing.T) {
 		}
 	}`
 	path := writeTestConfig(t, jsonStr)
-	servers, err := Load(path)
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	db := servers["db"].(*StdioServer)
+	db := cfg.Servers["db"].(*StdioServer)
 	opts := db.Options()
 	if opts.Description != "SQL database for analytics" {
 		t.Errorf("Description = %q, want 'SQL database for analytics'", opts.Description)
@@ -234,7 +234,7 @@ func TestServerOptions(t *testing.T) {
 	}
 
 	// Server with no options should have zero values.
-	plain := servers["plain"].(*StdioServer)
+	plain := cfg.Servers["plain"].(*StdioServer)
 	plainOpts := plain.Options()
 	if plainOpts.Description != "" {
 		t.Errorf("expected empty description, got %q", plainOpts.Description)
@@ -274,12 +274,12 @@ func TestEnvVarExpansion(t *testing.T) {
 		}
 	}`
 	path := writeTestConfig(t, jsonStr)
-	servers, err := Load(path)
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s1 := servers["s1"].(*StdioServer)
+	s1 := cfg.Servers["s1"].(*StdioServer)
 	if s1.Command != "my-server" {
 		t.Errorf("command = %q, want 'my-server'", s1.Command)
 	}
@@ -293,7 +293,7 @@ func TestEnvVarExpansion(t *testing.T) {
 		t.Errorf("env[MODE] = %q, want 'debug-mode'", s1.Env["MODE"])
 	}
 
-	s2 := servers["s2"].(*HTTPServer)
+	s2 := cfg.Servers["s2"].(*HTTPServer)
 	if s2.URL != "https://api.example.com/mcp" {
 		t.Errorf("url = %q, want 'https://api.example.com/mcp'", s2.URL)
 	}
@@ -301,7 +301,7 @@ func TestEnvVarExpansion(t *testing.T) {
 		t.Errorf("header = %q, want 'Bearer secret123'", s2.Headers["Authorization"])
 	}
 
-	s3 := servers["s3"].(*SSEServer)
+	s3 := cfg.Servers["s3"].(*SSEServer)
 	if s3.URL != "https://sse.example.com/events" {
 		t.Errorf("url = %q, want 'https://sse.example.com/events'", s3.URL)
 	}
@@ -338,12 +338,128 @@ func TestEnvVarNoExpansionWithoutBraces(t *testing.T) {
 		}
 	}`
 	path := writeTestConfig(t, jsonStr)
-	servers, err := Load(path)
+	cfg, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s1 := servers["s1"].(*StdioServer)
+	s1 := cfg.Servers["s1"].(*StdioServer)
 	if s1.Command != "$NOT_EXPANDED" {
 		t.Errorf("bare $VAR should not expand, got %q", s1.Command)
 	}
+}
+
+func TestLoadGlobalAllowFailure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("global allowFailure true", func(t *testing.T) {
+		t.Parallel()
+		jsonStr := `{
+			"mcpServers": {
+				"fs": {"command": "npx"},
+				"db": {"command": "db-server"}
+			},
+			"allowFailure": true
+		}`
+		path := writeTestConfig(t, jsonStr)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.AllowFailure == nil || !*cfg.AllowFailure {
+			t.Error("expected global allowFailure to be true")
+		}
+	})
+
+	t.Run("global allowFailure false", func(t *testing.T) {
+		t.Parallel()
+		jsonStr := `{
+			"mcpServers": {
+				"fs": {"command": "npx"}
+			},
+			"allowFailure": false
+		}`
+		path := writeTestConfig(t, jsonStr)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.AllowFailure == nil || *cfg.AllowFailure {
+			t.Error("expected global allowFailure to be false")
+		}
+	})
+
+	t.Run("default allowFailure is nil", func(t *testing.T) {
+		t.Parallel()
+		jsonStr := `{
+			"mcpServers": {
+				"fs": {"command": "npx"}
+			}
+		}`
+		path := writeTestConfig(t, jsonStr)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.AllowFailure != nil {
+			t.Error("expected global allowFailure to be nil by default")
+		}
+	})
+}
+
+func TestLoadServerAllowFailure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("server allowFailure true", func(t *testing.T) {
+		t.Parallel()
+		jsonStr := `{
+			"mcpServers": {
+				"fs": {"command": "npx", "allowFailure": true}
+			}
+		}`
+		path := writeTestConfig(t, jsonStr)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := cfg.Servers["fs"].(*StdioServer)
+		if fs.AllowFailure == nil || !*fs.AllowFailure {
+			t.Error("expected server allowFailure to be true")
+		}
+	})
+
+	t.Run("server allowFailure false", func(t *testing.T) {
+		t.Parallel()
+		jsonStr := `{
+			"mcpServers": {
+				"fs": {"command": "npx", "allowFailure": false}
+			}
+		}`
+		path := writeTestConfig(t, jsonStr)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := cfg.Servers["fs"].(*StdioServer)
+		if fs.AllowFailure == nil || *fs.AllowFailure {
+			t.Error("expected server allowFailure to be false")
+		}
+	})
+
+	t.Run("server allowFailure not set", func(t *testing.T) {
+		t.Parallel()
+		jsonStr := `{
+			"mcpServers": {
+				"fs": {"command": "npx"}
+			}
+		}`
+		path := writeTestConfig(t, jsonStr)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs := cfg.Servers["fs"].(*StdioServer)
+		if fs.AllowFailure != nil {
+			t.Error("expected server allowFailure to be nil when not set")
+		}
+	})
 }

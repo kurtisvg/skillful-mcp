@@ -49,14 +49,14 @@ func Execute() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	servers, err := config.Load(opts.configPath)
+	cfg, err := config.Load(opts.configPath)
 	if err != nil {
 		slog.Error("failed to load config", "error", err)
 		os.Exit(1)
 	}
 
-	slog.Info("loaded config", "servers", len(servers))
-	for name, srv := range servers {
+	slog.Info("loaded config", "servers", len(cfg.Servers))
+	for name, srv := range cfg.Servers {
 		switch s := srv.(type) {
 		case *config.StdioServer:
 			slog.Info("configured server", "name", name, "transport", "stdio", "command", s.Command, "args", s.Args)
@@ -67,7 +67,7 @@ func Execute() {
 		}
 	}
 
-	mgr, err := mcpserver.NewManager(ctx, servers)
+	mgr, err := mcpserver.NewManager(ctx, cfg.Servers, cfg.AllowFailure)
 	if err != nil {
 		slog.Error("failed to connect to servers", "error", err)
 		os.Exit(1)

@@ -16,20 +16,27 @@ const (
 	TransportSSE   TransportType = "sse"
 )
 
+// Config represents the parsed configuration file.
+type Config struct {
+	Servers      map[string]Server
+	AllowFailure *bool // top-level allowFailure; server-level takes precedence
+}
+
 // Server is the common interface for all server transport configurations.
 type Server interface {
 	TransportType() TransportType
 	Options() ServerOptions
 }
 
-func Load(path string) (map[string]Server, error) {
+func Load(path string) (*Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading config file: %w", err)
 	}
 
 	var raw struct {
-		MCPServers map[string]json.RawMessage `json:"mcpServers"`
+		MCPServers   map[string]json.RawMessage `json:"mcpServers"`
+		AllowFailure *bool                      `json:"allowFailure,omitempty"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parsing config file: %w", err)
@@ -48,7 +55,11 @@ func Load(path string) (map[string]Server, error) {
 		}
 		servers[name] = srv
 	}
-	return servers, nil
+
+	return &Config{
+		Servers:      servers,
+		AllowFailure: raw.AllowFailure,
+	}, nil
 }
 
 func unmarshalServer(data []byte) (Server, error) {
@@ -103,6 +114,7 @@ type ServerOptions struct {
 	Description      string   `json:"description,omitempty"`
 	AllowedTools     []string `json:"allowedTools,omitempty"`
 	AllowedResources []string `json:"allowedResources,omitempty"`
+	AllowFailure     *bool    `json:"allowFailure,omitempty"`
 }
 
 func (o ServerOptions) Options() ServerOptions { return o }

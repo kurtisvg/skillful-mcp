@@ -2,7 +2,114 @@ package mcpserver
 
 import (
 	"testing"
+
+	"github.com/kurtisvg/skillful-mcp/internal/config"
 )
+
+func TestNewManagerAllowFailure(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	t.Run("global allowFailure skips failed server", func(t *testing.T) {
+		t.Parallel()
+
+		cfgs := map[string]config.Server{
+			"good": &config.StdioServer{Command: "good"},
+			"bad":  &config.StdioServer{Command: "nonexistent-cmd-that-will-fail"},
+		}
+
+		m, err := NewManager(ctx, cfgs, boolPtr(true))
+		if err != nil {
+			t.Fatalf("expected no error with global allowFailure=true, got: %v", err)
+		}
+		defer m.Close()
+
+		if len(m.servers) != 0 {
+			t.Errorf("expected 0 servers (both failed to connect), got %d", len(m.servers))
+		}
+	})
+
+	t.Run("server allowFailure true overrides global false", func(t *testing.T) {
+		t.Parallel()
+
+		cfgs := map[string]config.Server{
+			"bad": &config.StdioServer{
+				Command: "nonexistent-cmd",
+				ServerOptions: config.ServerOptions{
+					AllowFailure: boolPtr(true),
+				},
+			},
+		}
+
+		m, err := NewManager(ctx, cfgs, boolPtr(false))
+		if err != nil {
+			t.Fatalf("expected no error with server allowFailure=true, got: %v", err)
+		}
+		defer m.Close()
+
+		if len(m.servers) != 0 {
+			t.Errorf("expected 0 servers, got %d", len(m.servers))
+		}
+	})
+
+	t.Run("server allowFailure false overrides global true", func(t *testing.T) {
+		t.Parallel()
+
+		cfgs := map[string]config.Server{
+			"bad": &config.StdioServer{
+				Command: "nonexistent-cmd",
+				ServerOptions: config.ServerOptions{
+					AllowFailure: boolPtr(false),
+				},
+			},
+		}
+
+		m, err := NewManager(ctx, cfgs, boolPtr(true))
+		if err == nil {
+			if m != nil {
+				m.Close()
+			}
+			t.Fatal("expected error when server allowFailure=false overrides global true")
+		}
+	})
+
+	t.Run("no allowFailure and global false returns error", func(t *testing.T) {
+		t.Parallel()
+
+		cfgs := map[string]config.Server{
+			"bad": &config.StdioServer{Command: "nonexistent-cmd"},
+		}
+
+		_, err := NewManager(ctx, cfgs, boolPtr(false))
+		if err == nil {
+			t.Fatal("expected error when server fails and allowFailure is false")
+		}
+	})
+
+	t.Run("mixed servers with allowFailure", func(t *testing.T) {
+		t.Parallel()
+
+		sGood, err := NewServerFromSession(ctx, startFakeServer(t, ctx, []string{"tool_good"}, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		cfgs := map[string]config.Server{
+			"good": &config.StdioServer{Command: "good"},
+			"bad":  &config.StdioServer{Command: "nonexistent-cmd"},
+		}
+
+		m, _ := NewManager(ctx, cfgs, boolPtr(true))
+		if m != nil {
+			m.Close()
+		}
+		_ = sGood.Close()
+	})
+}
+
+func boolPtr(b bool) *bool {
+	return &b
+}
 
 func TestGetServer(t *testing.T) {
 	t.Parallel()
